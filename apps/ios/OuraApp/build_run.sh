@@ -24,7 +24,7 @@ xcrun -sdk iphonesimulator clang -std=c11 -O1 -target "$TRIPLE" \
 xcrun -sdk iphonesimulator swiftc \
     -target "$TRIPLE" -parse-as-library \
     -I "$GEN/headers" \
-    "$GEN/oura_core.swift" "$APPDIR/Theme.swift" "$APPDIR/OuraApp.swift" \
+    "$GEN/oura_core.swift" "$APPDIR/Theme.swift" "$APPDIR/OuraApp.swift" "$APPDIR/TodayDashboard.swift" "$APPDIR/RingSettings.swift" \
     "$APPDIR/Models.swift" "$APPDIR/Core.swift" "$APPDIR/Components.swift" "$APPDIR/Reports.swift" \
     "$APPDIR/BLETransport.swift" "$APPDIR/RingSync.swift" "$APPDIR/ProfileSettings.swift" \
     "$APPDIR/ModelProgress.swift" "$APPDIR/Diagnostics.swift" "$APPDIR/HealthExport.swift" "$APPDIR/DayExport.swift" "$APPDIR/WorkCoordinator.swift" \

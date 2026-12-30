@@ -40,6 +40,8 @@ targets:
         OTHER_LDFLAGS: [-lsqlite3]
     sources:
       - path: OuraApp.swift
+      - path: TodayDashboard.swift
+      - path: RingSettings.swift
       - path: Models.swift
       - path: Core.swift
       - path: WorkCoordinator.swift
@@ -78,7 +80,26 @@ targets:
       base:
         GENERATE_INFOPLIST_FILE: YES
 
+  OuraAppUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [UITests]
+    dependencies:
+      - target: OuraApp
+    settings:
+      base:
+        TEST_TARGET_NAME: OuraApp
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: md.thomas.openoura.navigation-tests
+
 schemes:
+  OuraAppNavigation:
+    build:
+      targets:
+        OuraApp: all
+        OuraAppUITests: [test]
+    test:
+      targets: [OuraAppUITests]
   OuraApp:
     build:
       targets:

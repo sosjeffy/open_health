@@ -179,56 +179,6 @@ private func monotonePath(_ points: [CGPoint]) -> Path {
     return path
 }
 
-// A vitals readout: big mono value, unit, delta vs baseline, sparkline.
-struct VitalCell: View {
-    let tag: String
-    let value: String
-    let unit: String
-    var delta: Double? = nil
-    var series: [Double] = []
-    var baseline: Double? = nil
-    var deltaGoodWhenPositive = true
-    var detail: String? = nil
-    var action: (() -> Void)? = nil
-    var body: some View {
-        let tone = Obs.tone(delta: delta, goodWhenPositive: deltaGoodWhenPositive)
-        let stack = VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                ObsTag(tag)
-                if action != nil {
-                    Spacer(minLength: 0)
-                    Image(systemName: "chevron.right").font(.system(size: 10)).foregroundStyle(Obs.trace)
-                }
-            }
-            HStack(alignment: .firstTextBaseline, spacing: 4) {
-                Text(value).font(Obs.mono(26, .medium)).foregroundStyle(Obs.ink).monospacedDigit()
-                Text(unit).font(Obs.mono(11)).foregroundStyle(Obs.ink2)
-            }
-            if let d = delta {
-                Text("\(d >= 0 ? "+" : "")\(d, specifier: "%.0f")% vs base")
-                    .font(Obs.mono(10))
-                    .foregroundStyle(tone)
-            }
-            if let detail {
-                Text(detail).font(Obs.mono(10)).foregroundStyle(Obs.ink2)
-            }
-            if series.count > 1 {
-                Sparkline(series: series, accent: tone, baseline: baseline)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        if let action {
-            Button(action: action) { stack.contentShape(Rectangle()) }
-                .buttonStyle(.plain)
-                .accessibilityLabel("\(tag) \(value) \(unit)")
-                .accessibilityHint("Shows the trend over time")
-                .accessibilityIdentifier("vital-\(tag)")
-        } else {
-            stack
-        }
-    }
-}
-
 enum VitalPeriod: String, CaseIterable {
     case d7 = "7d", d14 = "14d", d30 = "30d", d90 = "90d", all = "all"
     var days: Int? {
@@ -263,7 +213,6 @@ private enum YMD {
 struct VitalTrendView: View {
     let s: Summary
     let kind: VitalKind
-    @Environment(\.dismiss) private var dismiss
     @State private var period: VitalPeriod = .d30
 
     private var all: [DatedVital] { kind.series(in: s) }
@@ -287,64 +236,58 @@ struct VitalTrendView: View {
     }
 
     var body: some View {
-        NavigationStack {
-            ZStack {
-                Obs.canvas.ignoresSafeArea()
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 22) {
-                        Text(kind.caption).font(Obs.prose(14)).foregroundStyle(Obs.ink2)
-                            .fixedSize(horizontal: false, vertical: true)
-                        // Heart rate is the one vital with all-day coverage, so it gets
-                        // the hour-by-hour range view above the nightly trend.
-                        if kind == .heartRate {
-                            HourlyHeartRateSection()
-                            ObsTag("nightly resting", icon: "moon.fill")
-                        }
-                        Picker("Period", selection: $period) {
-                            ForEach(VitalPeriod.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-                        }
-                        .pickerStyle(.segmented)
-                        if let last = points.last {
-                            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                                Text(format(last.value)).font(Obs.mono(34, .medium)).foregroundStyle(Obs.ink)
-                                Text(kind.unit).font(Obs.mono(14)).foregroundStyle(Obs.ink2)
-                            }
-                            HStack(spacing: 8) {
-                                Text(last.date).font(Obs.mono(12)).foregroundStyle(Obs.muted)
-                                if let d = deltaPct {
-                                    Text("\(d >= 0 ? "+" : "")\(d, specifier: "%.0f")% vs base")
-                                        .font(Obs.mono(12)).foregroundStyle(accent)
-                                }
-                            }
-                        }
-                        if points.count > 1, let window {
-                            VitalTrendChart(points: points, start: window.start, end: window.end,
-                                            baseline: kind.baseline(in: s),
-                                            accent: accent, decimals: kind.decimals)
-                            let values = points.map(\.value)
-                            let avg = values.reduce(0, +) / Double(values.count)
-                            VStack(spacing: 10) {
-                                ObsStat(label: "average", value: "\(format(avg)) \(kind.unit)")
-                                if let lo = values.min() { ObsStat(label: "low", value: "\(format(lo)) \(kind.unit)") }
-                                if let hi = values.max() { ObsStat(label: "high", value: "\(format(hi)) \(kind.unit)") }
-                                ObsStat(label: "nights", value: "\(points.count)")
-                            }
-                            .obsCard()
-                        } else if all.isEmpty {
-                            Text("No readings yet.")
-                                .font(Obs.mono(12)).foregroundStyle(Obs.ink2)
-                        } else {
-                            Text("Not enough nights in this period yet.")
-                                .font(Obs.mono(12)).foregroundStyle(Obs.ink2)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 22) {
+                Text(kind.caption).font(Obs.prose(14)).foregroundStyle(Obs.ink2)
+                    .fixedSize(horizontal: false, vertical: true)
+                // Heart rate is the one vital with all-day coverage, so it gets
+                // the hour-by-hour range view above the nightly trend.
+                if kind == .heartRate {
+                    HourlyHeartRateSection()
+                    ObsTag("nightly resting", icon: "moon.fill")
+                }
+                Picker("Period", selection: $period) {
+                    ForEach(VitalPeriod.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                if let last = points.last {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text(format(last.value)).font(Obs.mono(34, .medium)).foregroundStyle(Obs.ink)
+                        Text(kind.unit).font(Obs.mono(14)).foregroundStyle(Obs.ink2)
+                    }
+                    HStack(spacing: 8) {
+                        Text(last.date).font(Obs.mono(12)).foregroundStyle(Obs.muted)
+                        if let d = deltaPct {
+                            Text("\(d >= 0 ? "+" : "")\(d, specifier: "%.0f")% vs base")
+                                .font(Obs.mono(12)).foregroundStyle(accent)
                         }
                     }
-                    .padding(24)
+                }
+                if points.count > 1, let window {
+                    VitalTrendChart(points: points, start: window.start, end: window.end,
+                                    baseline: kind.baseline(in: s),
+                                    accent: accent, decimals: kind.decimals)
+                    let values = points.map(\.value)
+                    let avg = values.reduce(0, +) / Double(values.count)
+                    VStack(spacing: 10) {
+                        ObsStat(label: "average", value: "\(format(avg)) \(kind.unit)")
+                        if let lo = values.min() { ObsStat(label: "low", value: "\(format(lo)) \(kind.unit)") }
+                        if let hi = values.max() { ObsStat(label: "high", value: "\(format(hi)) \(kind.unit)") }
+                        ObsStat(label: "nights", value: "\(points.count)")
+                    }
+                    .obsCard()
+                } else if all.isEmpty {
+                    Text("No readings yet.")
+                        .font(Obs.mono(12)).foregroundStyle(Obs.ink2)
+                } else {
+                    Text("Not enough nights in this period yet.")
+                        .font(Obs.mono(12)).foregroundStyle(Obs.ink2)
                 }
             }
-            .navigationTitle(kind.title)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } } }
+            .padding(20)
+            .readableContentWidth()
         }
+        .background(Obs.paper)
     }
 
     private var deltaPct: Double? {
@@ -509,5 +452,96 @@ struct MovementRidge: View {
             ctx.stroke(line, with: .color(Obs.chart.opacity(0.85)), style: .init(lineWidth: 1.2, lineJoin: .round))
         }
         .frame(height: height)
+    }
+}
+
+// MARK: - Foldable (iPhone Duo) layout
+// Ported from ButterChurn's AdaptiveLayout.swift. The fold API is iOS 27.1+; earlier
+// systems and non-foldable iPhones get no fold insets, so behaviour there is unchanged.
+
+enum AdaptiveLayout {
+    /// Readable column width; scaled with Dynamic Type at the call site.
+    static let readableWidth: CGFloat = 520
+    /// Gap kept between content and the crease.
+    static let screenMargin: CGFloat = 24
+}
+
+extension View {
+    /// Caps scroll content at a readable measure, centered, and keeps it off the crease
+    /// while a Duo is half-open. Apply inside the `ScrollView`, not to it.
+    func readableContentWidth() -> some View {
+        modifier(ReadableContentWidth())
+    }
+
+    /// Keeps full-width content to one side of a vertical fold while a Duo is half-open.
+    /// Use only on views that fill the proposed width (bars, the readable column's outer
+    /// frame): padding then leaves the measured frame unchanged, so it can't feed back.
+    func avoidingFold() -> some View {
+        modifier(FoldAvoiding())
+    }
+}
+
+extension GeometryProxy {
+    /// Fold regions crossing this view, in its own space; none before iOS 27.1.
+    /// Flat (inactive) folds are left out: content may span the crease while the Duo lies flat.
+    func foldDivisions() -> [CGRect] {
+        // The validation runner can use a pre-Duo SDK, which lacks reservedRegions.
+        #if compiler(>=6.4)
+        guard #available(iOS 27.1, *) else { return [] }
+        return reservedRegions(kind: .division).map(\.frame)
+        #else
+        return []
+        #endif
+    }
+}
+
+private struct ReadableContentWidth: ViewModifier {
+    @ScaledMetric(relativeTo: .body) private var width = AdaptiveLayout.readableWidth
+
+    func body(content: Content) -> some View {
+        content
+            .frame(maxWidth: width)
+            .frame(maxWidth: .infinity)
+            .avoidingFold()
+    }
+}
+
+private struct FoldAvoiding: ViewModifier {
+    @State private var insets = EdgeInsets()
+
+    func body(content: Content) -> some View {
+        if #available(iOS 27.1, *) {
+            content
+                .padding(insets)
+                .onGeometryChange(for: EdgeInsets.self) { proxy in
+                    FoldAvoidance.insets(
+                        bounds: CGRect(origin: .zero, size: proxy.size),
+                        divisions: proxy.foldDivisions()
+                    )
+                } action: { insets = $0 }
+        } else {
+            content
+        }
+    }
+}
+
+/// Where content goes when a fold runs through it. Pure so it's testable without a device.
+enum FoldAvoidance {
+    /// Horizontal insets that move content off the vertical fold crossing `bounds`, into
+    /// the wider side with a margin's gap; ties go trailing. Horizontal folds are ignored.
+    static func insets(bounds: CGRect, divisions: [CGRect]) -> EdgeInsets {
+        let crossing = divisions.filter { $0.height > $0.width && $0.intersects(bounds) }
+        guard let first = crossing.first else { return EdgeInsets() }
+        // Merged so overlapping regions can't push content from both sides.
+        let fold = crossing.dropFirst().reduce(first) { $0.union($1) }
+        let leadingRoom = fold.minX - bounds.minX
+        let trailingRoom = bounds.maxX - fold.maxX
+        var result = EdgeInsets()
+        if trailingRoom >= leadingRoom {
+            result.leading = fold.maxX - bounds.minX + AdaptiveLayout.screenMargin
+        } else {
+            result.trailing = bounds.maxX - fold.minX + AdaptiveLayout.screenMargin
+        }
+        return result
     }
 }

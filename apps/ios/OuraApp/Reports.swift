@@ -991,12 +991,13 @@ private struct SignalCanvas: View {
 
 // stage-proportion bar (Deep/Light/REM/Awake)
 private struct StageBar: View {
-    let n: NightRow
+    let breakdown: StageBreakdown
     var body: some View {
         GeometryReader { geo in
             HStack(spacing: 0) {
-                ForEach([(1, n.deep_pct), (2, n.light_pct), (3, n.rem_pct), (4, n.wake_pct)], id: \.0) { code, pct in
-                    Rectangle().fill(Obs.stage(code)).frame(width: geo.size.width * CGFloat((pct ?? 0) / 100))
+                ForEach(1...4, id: \.self) { code in
+                    let percentage = breakdown.percentage(code) ?? 0
+                    Rectangle().fill(Obs.stage(code)).frame(width: geo.size.width * CGFloat(percentage / 100))
                 }
                 Spacer(minLength: 0)
             }
@@ -1366,7 +1367,7 @@ struct SleepDebtDetail: View {
                         Rule("how it works")
                         Text("Sleep debt estimates missed sleep over the past 14 days. Total sleep combines main sleep and naps, recent days carry more weight, and your sleep need (\(debtDuration(debt.need_h * 60))) is personalized from your typical sleep over the past 3 months, ignoring unusually short or long days.")
                             .font(Obs.prose(14)).foregroundStyle(Obs.ink2).fixedSize(horizontal: false, vertical: true)
-                    }.padding(24)
+                    }.padding(24).readableContentWidth()
                 }
             }
             .navigationTitle("sleep debt").navigationBarTitleDisplayMode(.inline)
@@ -1396,7 +1397,14 @@ extension EnvironmentValues {
 struct DayReportView: View {
     let s: Summary
     let day: String
-    @State var tab: Tab
+    @State private var localTab: Tab
+    private let externalSelection: Binding<DayAnalysisKind>?
+    private let embedded: Bool
+    private let onBack: (() -> Void)?
+    private let onExpand: (() -> Void)?
+    private let autoAnalyze: Bool
+    private let usesNavigationBack: Bool
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dayAnalysis) private var analysis
     @State private var refreshing: Tab?
@@ -1406,34 +1414,76 @@ struct DayReportView: View {
     @State private var autoRefreshedDays: Set<String> = []
     typealias Tab = DayAnalysisKind
 
+    init(s: Summary, day: String, tab: Tab) {
+        self.s = s
+        self.day = day
+        _localTab = State(initialValue: tab)
+        externalSelection = nil
+        embedded = false
+        onBack = nil
+        onExpand = nil
+        autoAnalyze = true
+        usesNavigationBack = true
+    }
+
+    init(s: Summary, day: String, selection: Binding<DayAnalysisKind>, embedded: Bool,
+         onBack: (() -> Void)?, onExpand: (() -> Void)?, autoAnalyze: Bool = true) {
+        self.s = s
+        self.day = day
+        _localTab = State(initialValue: selection.wrappedValue)
+        externalSelection = selection
+        self.embedded = embedded
+        self.onBack = onBack
+        self.onExpand = onExpand
+        self.autoAnalyze = autoAnalyze
+        usesNavigationBack = false
+    }
+
+    private var tab: Tab { externalSelection?.wrappedValue ?? localTab }
+    private var selection: Binding<Tab> {
+        externalSelection ?? Binding(get: { localTab }, set: { localTab = $0 })
+    }
+
     var body: some View {
         ZStack {
-            Obs.canvas.ignoresSafeArea()
+            Obs.surface.ignoresSafeArea()
             VStack(spacing: 0) {
-                HStack(spacing: 10) {
-                    Button { dismiss() } label: {
-                        Image(systemName: "chevron.left").font(.system(size: 15, weight: .semibold))
-                            .foregroundStyle(Obs.ink2)
-                            .frame(width: 34, height: 34)
-                            .contentShape(Rectangle())
+                Group {
+                    if dynamicTypeSize.isAccessibilitySize {
+                        VStack(alignment: .leading, spacing: 12) {
+                            reportTitle
+                            reportPicker
+                            reportActions
+                        }
+                    } else {
+                        ViewThatFits(in: .horizontal) {
+                            HStack(spacing: 12) {
+                                reportTitle
+                                Spacer(minLength: 10)
+                                if !embedded { reportPicker.frame(width: 180) }
+                                reportActions
+                            }
+                            VStack(alignment: .leading, spacing: 12) {
+                                HStack(spacing: 10) {
+                                    reportTitle
+                                    Spacer(minLength: 0)
+                                    if let analysis { refreshButton(analysis) }
+                                    exportMenu
+                                }
+                                HStack(spacing: 10) {
+                                    reportPicker
+                                    dateChip
+                                    expandButton
+                                }
+                            }
+                        }
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Back")
-                    Text(day).font(Obs.mono(13, .medium)).foregroundStyle(Obs.ink)
-                        .lineLimit(1).fixedSize()
-                    Spacer(minLength: 6)
-                    Picker("", selection: $tab) {
-                        ForEach(Tab.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-                    }
-                    .pickerStyle(.segmented).fixedSize()
-                    if let analysis { refreshButton(analysis) }
-                    exportMenu
                 }
-                .padding(.leading, 12).padding(.trailing, 14).padding(.vertical, 10)
-                .overlay(alignment: .bottom) { Rectangle().fill(Obs.trace.opacity(0.3)).frame(height: 0.5) }
+                .padding(.horizontal, embedded ? 24 : 20).padding(.vertical, 16)
+                .avoidingFold()
 
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 26) {
+                    VStack(alignment: .leading, spacing: 15) {
                         if let analysis, let note = refreshNote(analysis) {
                             Text(note)
                                 .font(.footnote).foregroundStyle(Obs.muted)
@@ -1443,16 +1493,21 @@ struct DayReportView: View {
                         if tab == .sleep { SleepReport(s: analysis?.summary ?? s, day: day) }
                         else { ActivityReport(s: analysis?.summary ?? s, day: day) }
                     }
-                    .padding(20).padding(.bottom, 60)
+                    .id(day)
+                    .padding(.horizontal, embedded ? 24 : 20).padding(.top, 4).padding(.bottom, 40)
+                    .frame(maxWidth: 1200, alignment: .leading)
+                    .frame(maxWidth: .infinity)
+                    .avoidingFold()
                 }
             }
         }
         .toolbar(.hidden, for: .navigationBar)
+        .onChange(of: day) { _, _ in exportNote = nil }
         .sheet(isPresented: Binding(get: { exportFile != nil }, set: { if !$0 { exportFile = nil } })) {
             if let exportFile { DiagnosticsShare(url: exportFile) }
         }
-        .task(id: "\(day)-\(tab.rawValue)") {
-            guard tab == .sleep,
+        .task(id: "\(day)-\(tab.rawValue)-\(autoAnalyze)") {
+            guard autoAnalyze, tab == .sleep,
                   !autoRefreshedDays.contains(day),
                   let analysis,
                   !analysis.isBusy,
@@ -1463,9 +1518,74 @@ struct DayReportView: View {
             autoRefreshedDays.insert(day)
             refreshing = .sleep
             let error = await analysis.refresh(DayAnalysisRequest(day: day, kind: .sleep))
-            if let error { refreshMessages[Tab.sleep.rawValue] = error }
+            if let error { refreshMessages["\(day):\(Tab.sleep.rawValue)"] = error }
             refreshing = nil
         }
+    }
+
+    private var reportTitle: some View {
+        HStack(spacing: 10) {
+            if usesNavigationBack || onBack != nil {
+                Button {
+                    if let onBack { onBack() } else { dismiss() }
+                } label: {
+                    Image(systemName: "chevron.left")
+                        .font(.system(size: 16, weight: .semibold))
+                        .frame(width: 42, height: 42)
+                        .background(Obs.paper, in: Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Back")
+            }
+            Image(systemName: tab == .sleep ? "moon.fill" : "figure.walk")
+                .foregroundStyle(tab == .sleep ? Obs.accent : Obs.activity)
+                .accessibilityHidden(true)
+            Text(tab.rawValue)
+                .font(.system(.title, design: .default, weight: .bold))
+                .tracking(-1)
+                .fixedSize(horizontal: true, vertical: false)
+        }
+        .foregroundStyle(Obs.ink)
+        .accessibilityAddTraits(.isHeader)
+    }
+
+    private var reportPicker: some View {
+        Picker("Report", selection: selection) {
+            ForEach(Tab.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+        }
+        .pickerStyle(.segmented)
+    }
+
+    private var dateChip: some View {
+        Text(day)
+            .font(.subheadline.weight(.medium))
+            .foregroundStyle(Obs.ink2)
+            .padding(.horizontal, 13).padding(.vertical, 10)
+            .background(Obs.paper, in: Capsule())
+            .fixedSize(horizontal: true, vertical: false)
+    }
+
+    @ViewBuilder private var expandButton: some View {
+        if let onExpand {
+            Button(action: onExpand) {
+                Image(systemName: "arrow.up.left.and.arrow.down.right")
+                    .font(.system(size: 15, weight: .medium))
+                    .frame(width: 44, height: 44)
+                    .background(Obs.paper, in: Circle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Show full report")
+        }
+    }
+
+    private var reportActions: some View {
+        HStack(spacing: 2) {
+            dateChip
+            if let analysis { refreshButton(analysis) }
+            exportMenu
+            expandButton
+        }
+        .foregroundStyle(Obs.ink2)
     }
 
     /// Rerun the selected analysis for this day. Lives in the header as an icon so the
@@ -1474,10 +1594,10 @@ struct DayReportView: View {
         Button {
             let selected = tab
             refreshing = selected
-            refreshMessages[selected.rawValue] = nil
+            refreshMessages["\(day):\(selected.rawValue)"] = nil
             Task {
                 let error = await analysis.refresh(DayAnalysisRequest(day: day, kind: selected))
-                refreshMessages[selected.rawValue] = error ?? "Analysis updated."
+                refreshMessages["\(day):\(selected.rawValue)"] = error ?? "Analysis updated."
                 refreshing = nil
             }
         } label: {
@@ -1486,7 +1606,7 @@ struct DayReportView: View {
                 else { Image(systemName: "arrow.clockwise").font(.system(size: 15, weight: .medium)) }
             }
             .foregroundStyle(Obs.ink2)
-            .frame(width: 34, height: 34)
+            .frame(width: 44, height: 44)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -1498,7 +1618,7 @@ struct DayReportView: View {
 
     /// Only shown while a refresh runs or right after one, so the report keeps its space.
     private func refreshNote(_ analysis: DayAnalysisContext) -> String? {
-        if let message = refreshMessages[tab.rawValue] { return message }
+        if let message = refreshMessages["\(day):\(tab.rawValue)"] { return message }
         if refreshing == tab { return "Keep the app open while analysis runs." }
         return nil
     }
@@ -1513,7 +1633,7 @@ struct DayReportView: View {
             Image(systemName: exportNote == nil ? "square.and.arrow.up" : "checkmark")
                 .font(.system(size: 15, weight: .medium))
                 .foregroundStyle(Obs.ink2)
-                .frame(width: 34, height: 34)
+                .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
                 .contentTransition(.symbolEffect(.replace))
         }
@@ -1535,18 +1655,239 @@ struct DayReportView: View {
             }.value
             switch result {
             case .success(let url):
-                if payload.isEmpty { exportNote = "Nothing to export for this day."; refreshMessages[selected.rawValue] = exportNote }
+                if payload.isEmpty { exportNote = "Nothing to export for this day."; refreshMessages["\(day):\(selected.rawValue)"] = exportNote }
                 else if let url { exportFile = url }
                 else { exportNote = "Copied" }
             case .failure(let error):
                 dlog("export", "day \(day) \(selected.rawValue): \(error)")
-                refreshMessages[selected.rawValue] = "Couldn’t build the JSON export."
+                refreshMessages["\(day):\(selected.rawValue)"] = "Couldn’t build the JSON export."
             }
             if exportNote != nil {
                 try? await Task.sleep(nanoseconds: 2_000_000_000)
                 exportNote = nil
             }
         }
+    }
+}
+
+private func reportDuration(_ minutes: Double) -> String {
+    let total = max(0, Int(minutes.rounded()))
+    return total >= 60 ? "\(total / 60)h \(total % 60)m" : "\(total)m"
+}
+
+private struct ReportMetric: View {
+    let value: String
+    let caption: String
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(value)
+                .font(.system(.title, design: .default, weight: .semibold))
+                .tracking(-1).monospacedDigit()
+                .minimumScaleFactor(0.7)
+            Text(caption).font(.subheadline).foregroundStyle(Obs.ink2)
+        }
+        .foregroundStyle(Obs.ink)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+private struct ReportSectionTitle: View {
+    let title: String
+    var detail: String? = nil
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    var body: some View {
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
+            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 12))
+        layout {
+            Text(title).font(.headline).foregroundStyle(Obs.ink)
+                .accessibilityAddTraits(.isHeader)
+            if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: 0) }
+            if let detail { Text(detail).font(.caption).foregroundStyle(Obs.ink2) }
+        }
+    }
+}
+
+/// Duration uses the same epoch counts as the plot, before rounding to a percentage.
+struct StageBreakdown {
+    private let counts: [Int: Int]
+    private let total: Int
+
+    init(night: NightRow, stages: [Int]) {
+        total = stages.count
+        counts = night.stagingComplete && stages.allSatisfy { (1...4).contains($0) }
+            ? stages.reduce(into: [:]) { $0[$1, default: 0] += 1 } : [:]
+    }
+
+    func percentage(_ code: Int) -> Double? {
+        guard !counts.isEmpty else { return nil }
+        return 100 * Double(counts[code, default: 0]) / Double(total)
+    }
+}
+
+private struct SleepStageChart: View {
+    let night: NightRow
+    @State private var cursor: Double?
+    private let gutter: CGFloat = 48
+    private let chartHeight: CGFloat = 136
+    let stages: [Int]
+
+    var body: some View {
+        let win = nightWindow(night)
+        VStack(spacing: 7) {
+            GeometryReader { geo in
+                let plotWidth = max(1, geo.size.width - gutter)
+                HStack(spacing: 0) {
+                    VStack(spacing: 0) {
+                        ForEach(["Awake", "REM", "Light", "Deep"], id: \.self) { name in
+                            Text(name).font(.caption2).foregroundStyle(Obs.ink2)
+                                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                        }
+                    }
+                    .frame(width: gutter)
+                    ZStack(alignment: .topLeading) {
+                        Canvas { ctx, size in
+                            let rowHeight = size.height / 4
+                            func level(_ code: Int) -> CGFloat {
+                                switch code { case 4: return 0; case 3: return 1; case 2: return 2; default: return 3 }
+                            }
+                            for row in 0..<4 {
+                                let y = (CGFloat(row) + 0.5) * rowHeight
+                                ctx.stroke(Path { p in
+                                    p.move(to: CGPoint(x: 0, y: y))
+                                    p.addLine(to: CGPoint(x: size.width, y: y))
+                                }, with: .color(Obs.trace), lineWidth: 0.5)
+                            }
+                            guard !stages.isEmpty else { return }
+                            let width = size.width / CGFloat(stages.count)
+                            var i = 0
+                            var previousY: CGFloat?
+                            while i < stages.count {
+                                let code = stages[i]
+                                guard (1...4).contains(code) else { previousY = nil; i += 1; continue }
+                                var end = i + 1
+                                while end < stages.count, stages[end] == code { end += 1 }
+                                let x = CGFloat(i) * width
+                                let y = (level(code) + 0.5) * rowHeight
+                                if let previousY {
+                                    ctx.stroke(Path { p in
+                                        p.move(to: CGPoint(x: x, y: previousY))
+                                        p.addLine(to: CGPoint(x: x, y: y))
+                                    }, with: .color(Obs.accent.opacity(0.2)), lineWidth: 2)
+                                }
+                                let rect = CGRect(x: x, y: y - 10, width: max(1, CGFloat(end - i) * width), height: 20)
+                                ctx.fill(Path(roundedRect: rect, cornerRadius: min(5, rect.width / 2)), with: .color(Obs.stage(code)))
+                                previousY = y
+                                i = end
+                            }
+                        }
+                        if let cursor {
+                            Rectangle().fill(Obs.ink2).frame(width: 1, height: chartHeight)
+                                .offset(x: CGFloat(cursor) * plotWidth)
+                            Text("\(clockAt(win, cursor)) · \(stageAt(cursor))")
+                                .font(.caption2.weight(.medium))
+                                .padding(.horizontal, 8).padding(.vertical, 4)
+                                .foregroundStyle(Obs.surface)
+                                .background(Obs.ink, in: Capsule())
+                                .fixedSize()
+                                .position(x: max(65, min(plotWidth - 65, CGFloat(cursor) * plotWidth)), y: 0)
+                        }
+                    }
+                    .frame(width: plotWidth)
+                    .contentShape(Rectangle())
+                    .gesture(DragGesture(minimumDistance: 0)
+                        .onChanged { cursor = Double(min(1, max(0, $0.location.x / plotWidth))) }
+                        .onEnded { _ in cursor = nil })
+                }
+            }
+            .frame(height: chartHeight)
+            HStack(spacing: 0) {
+                Color.clear.frame(width: gutter)
+                GeometryReader { geo in
+                    let fractions: [Double] = [0, 0.25, 0.5, 0.75, 1]
+                    ForEach(fractions, id: \.self) { fraction in
+                        Text(clockAt(win, fraction)).font(.caption2).foregroundStyle(Obs.ink2)
+                            .position(x: max(18, min(geo.size.width - 18, geo.size.width * fraction)), y: 9)
+                    }
+                }
+            }
+            .frame(height: 20)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Sleep stages")
+        .accessibilityValue(cursor.map { "\(clockAt(win, $0)), \(stageAt($0))" } ?? "\(night.start ?? "") to \(night.end ?? ""). Adjust to inspect stages.")
+        .accessibilityAdjustableAction { direction in
+            switch direction {
+            case .increment: cursor = min(1, (cursor ?? 0) + 0.02)
+            case .decrement: cursor = max(0, (cursor ?? 0) - 0.02)
+            @unknown default: break
+            }
+        }
+    }
+
+    private func stageAt(_ fraction: Double) -> String {
+        guard !stages.isEmpty else { return "No data" }
+        return stageName(stages[min(stages.count - 1, Int(fraction * Double(stages.count)))])
+    }
+}
+
+private struct OvernightSignalCards: View {
+    let night: NightRow
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    private struct Signal: Identifiable {
+        let id: String
+        let icon: String
+        let unit: String
+        let value: Double?
+        let color: Color
+        let raw: [Double]
+        let timed: [[Double]]?
+    }
+    private var signals: [Signal] {
+        [Signal(id: "Sleeping HR", icon: "heart.fill", unit: "bpm", value: night.rhr, color: Obs.heart,
+                raw: night.series?.hr ?? [], timed: night.series_t?.hr),
+         Signal(id: "Nightly HRV", icon: "waveform.path.ecg", unit: "ms", value: night.hrv_ms, color: Obs.accent,
+                raw: night.series?.hrv ?? [], timed: night.series_t?.hrv),
+         Signal(id: "Blood oxygen", icon: "drop", unit: "%", value: night.spo2_mean, color: .blue,
+                raw: night.series?.spo2 ?? [], timed: night.series_t?.spo2)]
+            .filter { $0.value != nil || !$0.raw.isEmpty || !($0.timed?.isEmpty ?? true) }
+    }
+    var body: some View {
+        if !signals.isEmpty {
+            ViewThatFits(in: .horizontal) {
+                if !dynamicTypeSize.isAccessibilitySize {
+                    HStack(spacing: 14) {
+                        ForEach(signals) { signal in signalCard(signal).frame(minWidth: 180) }
+                    }
+                }
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: dynamicTypeSize.isAccessibilitySize ? 1 : 2), spacing: 14) {
+                    ForEach(signals) { signal in signalCard(signal) }
+                }
+            }
+            .padding(.top, 16)
+            .overlay(alignment: .top) { Divider() }
+        }
+    }
+
+    private func signalCard(_ signal: Signal) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label(signal.id, systemImage: signal.icon)
+                .font(.subheadline.weight(.medium)).foregroundStyle(signal.color)
+            (Text(signal.value.map { "\(Int($0.rounded()))" } ?? "–").font(.title2.weight(.semibold))
+             + Text(" \(signal.unit)").font(.caption))
+                .foregroundStyle(Obs.ink)
+            let timed = Sleep.timedSamples(signal.timed, startUnix: night.start_unix, endUnix: night.end_unix)
+            if (timed?.count ?? 0) > 1 || signal.raw.count > 1 {
+                SignalCanvas(v: timed?.map(\.value) ?? signal.raw, color: signal.color, span: [0, 1], timed: timed)
+                    .frame(height: 38)
+                    .accessibilityHidden(true)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(16)
+        .background(Obs.paper, in: RoundedRectangle(cornerRadius: 20))
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -1558,6 +1899,7 @@ struct SleepReport: View {
     @State private var bedtimeDate = Date()
     @State private var wakeupDate = Date()
     @State private var savingBedtime = false
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     private static func dateFromHM(_ hm: String?) -> Date {
         let parts = (hm ?? "23:00").split(separator: ":").compactMap { Int($0) }
@@ -1574,72 +1916,95 @@ struct SleepReport: View {
 
     var body: some View {
         if let n = s.night(forDay: day) {
-            let metrics = (n.hypnogram.flatMap { st in Sleep.metrics(Sleep.isOuraStaging(n.staging_source) ? st : Sleep.smooth(st, 5), inBedS: n.durationS) })
-            let asleepH = metrics.map { $0.asleepMin / 60 }
+            let stages = n.analysisStages
+            let metrics = n.stagingComplete ? Sleep.metrics(stages, inBedS: n.durationS) : nil
 
-            // summary strip
-            HStack(alignment: .top, spacing: 0) {
-                Readout(value: n.in_bed_h.map { String(format: "%.1f h", $0) } ?? "–", caption: "in bed")
-                Readout(value: asleepH.map { String(format: "%.1f h", $0) } ?? "–", caption: "asleep")
-                Readout(value: n.efficiency.map { "\(Int($0))%" } ?? "–", caption: "efficiency")
+
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), alignment: .leading), count: dynamicTypeSize.isAccessibilitySize ? 1 : 3), alignment: .leading, spacing: 18) {
+                ReportMetric(value: metrics.map { reportDuration($0.asleepMin) } ?? "–", caption: "Time asleep")
+                ReportMetric(value: n.durationS > 0 ? reportDuration(n.durationS / 60) : "–", caption: "Time in bed")
+                ReportMetric(value: n.efficiency.map { "\(Int($0))%" } ?? "–", caption: "Efficiency")
+            }
+
+            if n.hasHypnogram {
+                VStack(alignment: .leading, spacing: 10) {
+                    ReportSectionTitle(title: "Sleep stages", detail: "\(n.start ?? "–") – \(n.end ?? "–")")
+                    if !n.stagingComplete {
+                        Text("Incomplete sleep analysis. Gaps mean no data, not awake time; sleep metrics are withheld.")
+                            .font(.footnote).foregroundStyle(Obs.ink2)
+                    }
+                    SleepStageChart(night: n, stages: stages)
+                    stageLegend(n, stages: stages)
+                }
+                .padding(.top, 18)
+                .overlay(alignment: .top) { Divider() }
+            }
+
+            OvernightSignalCards(night: n)
+
+            VStack(alignment: .leading, spacing: 16) {
+                ReportSectionTitle(title: "Bedtime", detail: n.isBedtimeManual ? "Edited" : nil)
                 Button {
                     bedtimeDate = Self.dateFromHM(n.start)
                     wakeupDate = Self.dateFromHM(n.end)
                     editingBedtime.toggle()
                 } label: {
-                    Readout(value: "\(n.start ?? "–")–\(n.end ?? "–")",
-                            caption: n.isBedtimeManual ? "bedtime · edited" : "bedtime · adjust",
-                            accent: editingBedtime ? Obs.chart : Obs.ink)
+                    HStack {
+                        Label("\(n.start ?? "–") – \(n.end ?? "–")", systemImage: "bed.double")
+                        Spacer()
+                        Text("Adjust").font(.subheadline.weight(.medium))
+                    }
+                    .foregroundStyle(Obs.ink2)
+                    .padding(16)
+                    .background(Obs.paper, in: RoundedRectangle(cornerRadius: 18))
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Adjust bedtime and wake-up time")
-            }
-
-            if editingBedtime {
-                bedtimeEditor(n)
+                if editingBedtime { bedtimeEditor(n) }
             }
 
             if let score = n.sleep_score {
-                Rule("sleep score")
+                ReportSectionTitle(title: "Sleep score")
                 SleepScoreCard(score: score, breathRate: n.breath_rate)
             }
 
             if n.hasHypnogram {
-                if !n.stagingComplete && n.hasHypnogram {
-                    Text("Incomplete sleep analysis. Gaps mean no data, not awake time; sleep metrics are withheld.")
-                        .font(Obs.mono(11)).foregroundStyle(Obs.ink2)
+                if let m = metrics {
+                    ReportSectionTitle(title: "Sleep architecture")
+                    clinicalGrid(m)
                 }
-                Rule("Sleep stages & signals")
-                stageLegend
-                Polysomnograph(night: n)
-
-                Rule("Sleep stages")
-                StageBar(n: n)
-                HStack(spacing: 16) {
-                    ForEach([("Deep", n.deep_pct), ("Light", n.light_pct), ("REM", n.rem_pct), ("Awake", n.wake_pct)], id: \.0) { name, pct in
-                        Text(name).font(Obs.mono(11)).foregroundStyle(Obs.ink2)
-                            + Text(" \(Int(pct ?? 0))%").font(Obs.mono(11, .medium)).foregroundStyle(Obs.ink)
-                    }
-                }
-                if let m = metrics { clinicalGrid(m) }
-
-                let auto = Sleep.autonomic(night: n,
-                                           stages: n.analysisStages)
+                let auto = Sleep.autonomic(night: n, stages: stages)
                 if auto.any {
-                    Rule("HR & HRV by stage")
+                    ReportSectionTitle(title: "Heart rate & HRV by stage")
                     autonomicGrid(auto)
                 }
-
-                Rule("Sleep summary")
-                if n.stagingComplete { interpretation(n, metrics) }
-            } else {
-                // model-free build: signals only, no hypnogram
-                if hasAnySeries(n) {
-                    Rule("overnight signals")
-                    Polysomnograph(night: n)
+                if n.stagingComplete {
+                    ReportSectionTitle(title: "Sleep summary")
+                    interpretation(n, metrics)
                 }
+            } else {
                 Text("Sleep analysis is not available for this night yet.")
-                    .font(Obs.mono(12)).foregroundStyle(Obs.ink2).fixedSize(horizontal: false, vertical: true)
+                    .font(.subheadline).foregroundStyle(Obs.ink2).fixedSize(horizontal: false, vertical: true)
+            }
+
+            if n.hasHypnogram || hasAnySeries(n) {
+                DisclosureGroup("Detailed overnight signals") {
+                    VStack(alignment: .leading, spacing: 16) {
+                        if n.stagingComplete && n.hasHypnogram {
+                            StageBar(breakdown: StageBreakdown(night: n, stages: stages))
+                        }
+                        Polysomnograph(night: n)
+                        Text("Drag across the chart to inspect the recorded signals at a time.")
+                            .font(.caption).foregroundStyle(Obs.muted)
+                    }
+                    .padding(.top, 14)
+                }
+                .font(.subheadline.weight(.medium))
+                .tint(Obs.ink2)
+            }
+            if let source = n.staging_source {
+                Text("Sleep stages · \(Sleep.isOuraStaging(source) ? "Oura" : source). Signals recorded by your ring.")
+                    .font(.caption).foregroundStyle(Obs.muted)
             }
         } else {
             Text("No sleep recorded for this night.").font(Obs.mono(13)).foregroundStyle(Obs.ink2)
@@ -1648,23 +2013,28 @@ struct SleepReport: View {
 
     @ViewBuilder private func bedtimeEditor(_ n: NightRow) -> some View {
         let nightKey = n.date ?? day
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 16) {
-                HStack(spacing: 6) {
+        let fieldLayout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 14))
+            : AnyLayout(HStackLayout(alignment: .top, spacing: 20))
+        VStack(alignment: .leading, spacing: 14) {
+            fieldLayout {
+                VStack(alignment: .leading, spacing: 6) {
                     Text("BEDTIME").font(Obs.mono(9)).tracking(1.1).foregroundStyle(Obs.ink2)
                     DatePicker("Bedtime", selection: $bedtimeDate, displayedComponents: .hourAndMinute)
                         .labelsHidden()
                         .disabled(savingBedtime)
                 }
-                HStack(spacing: 6) {
+                VStack(alignment: .leading, spacing: 6) {
                     Text("WAKE-UP").font(Obs.mono(9)).tracking(1.1).foregroundStyle(Obs.ink2)
                     DatePicker("Wake-up", selection: $wakeupDate, displayedComponents: .hourAndMinute)
                         .labelsHidden()
                         .disabled(savingBedtime)
                 }
-                Spacer(minLength: 0)
             }
-            HStack(spacing: 12) {
+            let actionLayout = dynamicTypeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
+                : AnyLayout(HStackLayout(alignment: .center, spacing: 12))
+            actionLayout {
                 Button {
                     let startHM = Self.hmFromDate(bedtimeDate)
                     let endHM = Self.hmFromDate(wakeupDate)
@@ -1719,13 +2089,23 @@ struct SleepReport: View {
         .overlay(RoundedRectangle(cornerRadius: 6).stroke(Obs.trace.opacity(0.45), lineWidth: 0.6))
     }
 
-    private var stageLegend: some View {
-        HStack(spacing: 16) {
-            ForEach([(1, "Deep"), (2, "Light"), (3, "REM"), (4, "Awake")], id: \.0) { code, name in
-                HStack(spacing: 5) {
-                    RoundedRectangle(cornerRadius: 2).fill(Obs.stage(code)).frame(width: 9, height: 9)
-                    Text(name).font(Obs.mono(11)).foregroundStyle(Obs.ink2)
+    private func stageLegend(_ n: NightRow, stages: [Int]) -> some View {
+        let breakdown = StageBreakdown(night: n, stages: stages)
+        return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), alignment: .leading), count: dynamicTypeSize.isAccessibilitySize ? 2 : 4), alignment: .leading, spacing: 14) {
+            ForEach([4, 3, 2, 1], id: \.self) { code in
+                let name = stageName(code)
+                let pct = breakdown.percentage(code)
+                VStack(alignment: .leading, spacing: 5) {
+                    HStack(spacing: 5) {
+                        Circle().fill(Obs.stage(code)).frame(width: 8, height: 8)
+                        Text(name).font(.caption).foregroundStyle(Obs.ink2)
+                    }
+                    Text(pct.map { reportDuration(n.durationS / 60 * $0 / 100) } ?? "–")
+                        .font(.subheadline.weight(.semibold)).foregroundStyle(Obs.ink)
+                    Text(pct.map { "\(Int($0.rounded()))%" } ?? "–")
+                        .font(.caption2).foregroundStyle(Obs.muted)
                 }
+                .accessibilityElement(children: .combine)
             }
         }
     }
@@ -1749,7 +2129,7 @@ struct SleepReport: View {
             ("sleep cycles", "\(m.cycles)"),
             ("fragmentation", String(format: "%.0f /h", m.fragIndex)),
         ]
-        let cols = [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())]
+        let cols = dynamicTypeSize.isAccessibilitySize ? [GridItem(.flexible(), alignment: .leading)] : [GridItem(.adaptive(minimum: 130), alignment: .leading)]
         LazyVGrid(columns: cols, alignment: .leading, spacing: 18) {
             ForEach(cells, id: \.0) { Readout(value: $0.1, caption: $0.0) }
         }
@@ -1762,7 +2142,7 @@ struct SleepReport: View {
             ("hrv · deep", hrv(a.hrvDeep)), ("hrv · light", hrv(a.hrvLight)), ("hrv · rem", hrv(a.hrvRem)),
             ("hr · deep", hr(a.hrDeep)), ("hr · light", hr(a.hrLight)), ("hr · rem", hr(a.hrRem)),
         ]
-        let cols = [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())]
+        let cols = dynamicTypeSize.isAccessibilitySize ? [GridItem(.flexible(), alignment: .leading)] : [GridItem(.adaptive(minimum: 130), alignment: .leading)]
         LazyVGrid(columns: cols, alignment: .leading, spacing: 18) {
             ForEach(cells, id: \.0) { Readout(value: $0.1, caption: $0.0) }
         }
@@ -1832,34 +2212,37 @@ struct SleepReport: View {
 struct ActivityReport: View {
     let s: Summary
     let day: String
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     var body: some View {
         let st = s.activity_daily[day]
         let prof = s.activity_profile[day] ?? []
         let steps = compactSteps(st?.steps)
 
-        HStack(alignment: .top, spacing: 0) {
-            Readout(value: steps.value, caption: steps.unit)
-            Readout(value: st.map { "\(Int($0.active_kcal ?? 0))" } ?? "–", caption: "active kcal")
-            Readout(value: st.map { "\(Int($0.total_kcal ?? 0))" } ?? "–", caption: "total kcal")
-            if let d = st?.distance_m { Readout(value: String(format: "%.1f", d / 1000), caption: "distance · km") }
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), alignment: .leading), count: dynamicTypeSize.isAccessibilitySize ? 1 : 3), alignment: .leading, spacing: 18) {
+            ReportMetric(value: steps.value, caption: steps.unit)
+            ReportMetric(value: st.map { "\(Int($0.active_kcal ?? 0))" } ?? "–", caption: "Active kcal")
+            ReportMetric(value: st.map { "\(Int($0.total_kcal ?? 0))" } ?? "–", caption: "Total kcal")
         }
 
-        Rule("movement across the day")
+        ReportSectionTitle(title: "Movement across the day")
         MetProfile(timeline: s.wakingActivityTimeline(for: day))
 
         let bucketMin = prof.isEmpty ? 15.0 : 24.0 * 60.0 / Double(prof.count)
         let activeMin = Double(prof.filter { $0 >= 3 }.count) * bucketMin
         let lightMin = Double(prof.filter { $0 >= 1.5 && $0 < 3 }.count) * bucketMin
         let peak = prof.max() ?? 0
-        let cols = [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())]
+        let cols = dynamicTypeSize.isAccessibilitySize ? [GridItem(.flexible(), alignment: .leading)] : [GridItem(.adaptive(minimum: 130), alignment: .leading)]
         LazyVGrid(columns: cols, alignment: .leading, spacing: 18) {
             Readout(value: "\(Int(activeMin)) min", caption: "active")
             Readout(value: "\(Int(lightMin)) min", caption: "lightly active")
             Readout(value: String(format: "%.1f MET", peak), caption: "peak intensity")
         }
 
+        if let distance = st?.distance_m {
+            ReportMetric(value: String(format: "%.1f km", distance / 1000), caption: "Distance")
+        }
         let ws = s.workoutsOn(day)
-        Rule("sessions")
+        ReportSectionTitle(title: "Activity sessions")
         if ws.isEmpty {
             Text("No sessions detected this day.").font(Obs.mono(12)).foregroundStyle(Obs.ink2)
         } else {
@@ -1924,10 +2307,10 @@ private struct MetProfile: View {
                 area.addLine(to: CGPoint(x: x(timeline.points.last!.hour), y: size.height))
                 area.addLine(to: CGPoint(x: x(timeline.points[0].hour), y: size.height))
                 area.closeSubpath()
-                ctx.fill(area, with: .color(Obs.chart.opacity(0.14)))
-                ctx.stroke(line, with: .color(Obs.chart), lineWidth: 1.3)
+                ctx.fill(area, with: .color(Obs.activity.opacity(0.14)))
+                ctx.stroke(line, with: .color(Obs.activity), lineWidth: 1.3)
             }
-            .frame(height: 120)
+            .frame(height: 200)
             GeometryReader { g in
                 let span = max(1, timeline.endHour - timeline.startHour)
                 ForEach(ticks, id: \.self) { hour in

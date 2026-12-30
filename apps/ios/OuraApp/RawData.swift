@@ -186,8 +186,7 @@ struct RawDataView: View {
                 }
             }
             .padding(20)
-            .frame(maxWidth: 520)
-            .frame(maxWidth: .infinity)
+            .readableContentWidth()
         }
         .background(Obs.paper)
         .navigationTitle(filter.isEmpty ? "Raw data" : filter)

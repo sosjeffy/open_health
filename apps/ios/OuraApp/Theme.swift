@@ -1,9 +1,7 @@
 import SwiftUI
 import UIKit
 
-// thomas.md Quiet Ink: warm paper, serif titles, sans UI, mono numbers.
-// Color is semantic, not decorative: gray when nothing is going on, green when
-// something is genuinely good, orange/red when there is a problem.
+// Adaptive colors shared by the daily cards and the existing reports.
 
 enum Obs {
     private static func adaptive(light: UInt32, dark: UInt32) -> Color {
@@ -17,16 +15,19 @@ enum Obs {
         })
     }
 
-    // Paper / ink — same values as thomas.md.
-    static let paper = adaptive(light: 0xfbfaf6, dark: 0x131110)
-    static let ink = adaptive(light: 0x26231e, dark: 0xefebe2)
-    static let ink2 = adaptive(light: 0x57534b, dark: 0xcfc9bf)
-    static let muted = adaptive(light: 0x6e695f, dark: 0xa8a195)
-    static let link = adaptive(light: 0x2e2b26, dark: 0xe3ddd2)
-    static let rule = adaptive(light: 0xe7e3da, dark: 0x2c2925)
+    static let paper = adaptive(light: 0xf5f5fa, dark: 0x16161c)
+    static let surface = adaptive(light: 0xffffff, dark: 0x23232b)
+    static let ink = adaptive(light: 0x181921, dark: 0xfaf9ff)
+    static let ink2 = adaptive(light: 0x555767, dark: 0xc6c6d3)
+    static let muted = adaptive(light: 0x696b7b, dark: 0xb0b0c0)
+    static let link = adaptive(light: 0x6154d5, dark: 0xada3ff)
+    static let rule = adaptive(light: 0xe9eaf0, dark: 0x373740)
+    static let accent = adaptive(light: 0x6154d5, dark: 0xada3ff)
+    static let activity = adaptive(light: 0x008970, dark: 0x50d8b6)
+    static let heart = adaptive(light: 0xea465d, dark: 0xff7282)
 
     // Diagrams sit in the same ink family. Status uses the investing-post green/orange.
-    static let chart = adaptive(light: 0x6e695f, dark: 0xa8a195)
+    static let chart = adaptive(light: 0x696b7b, dark: 0xb0b0c0)
     static let good = adaptive(light: 0x1baf7a, dark: 0x2ec48c)
     static let bad = adaptive(light: 0xeb6834, dark: 0xe07a4a)
     static let alert = adaptive(light: 0xc4472c, dark: 0xe06a4f)
@@ -44,10 +45,10 @@ enum Obs {
 
     // Sleep stages keep distinct hues (deep / light / REM / wake). Other charts
     // stay gray unless a value is actually good or a problem.
-    static let deep = adaptive(light: 0x104281, dark: 0x5598e7)
-    static let light = adaptive(light: 0x6da7ec, dark: 0x9ec5f4)
-    static let rem = adaptive(light: 0x1baf7a, dark: 0x2ec48c)
-    static let wake = adaptive(light: 0xeda100, dark: 0xeda100)
+    static let deep = adaptive(light: 0x5d48d4, dark: 0x886bff)
+    static let light = adaptive(light: 0x8e9afc, dark: 0x94a3ff)
+    static let rem = adaptive(light: 0x39c9c7, dark: 0x39c9c7)
+    static let wake = adaptive(light: 0xff966d, dark: 0xff966d)
     static func stage(_ s: Int) -> Color {
         switch s { case 1: return deep; case 2: return light; case 3: return rem; default: return wake }
     }
@@ -114,7 +115,7 @@ struct ObsCard: ViewModifier {
     func body(content: Content) -> some View {
         content
             .padding(padding)
-            .background(Obs.paper, in: RoundedRectangle(cornerRadius: radius, style: .continuous))
+            .background(Obs.surface, in: RoundedRectangle(cornerRadius: radius, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: radius, style: .continuous)
                     .strokeBorder(Obs.rule, lineWidth: 1)
