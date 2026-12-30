@@ -33,6 +33,19 @@ final class StabilityTests: XCTestCase {
         XCTAssertNil(Sleep.alignedStages(timestamps: [0], stages: [8], startMs: 0, endMs: 60000))
     }
 
+    func testStageLegendUsesCompleteEpochsBeforeRounding() throws {
+        var night = NightRow(stages_full: [1, 2, 2, 2, 4, 4], staging_source: "ring")
+        let legend = StageBreakdown(night: night, stages: night.analysisStages)
+        XCTAssertEqual(try XCTUnwrap(legend.percentage(1)), 100.0 / 6, accuracy: 0.001)
+        XCTAssertEqual(legend.percentage(2), 50)
+        XCTAssertEqual(legend.percentage(3), 0)
+        night.staging_complete = false
+        XCTAssertNil(StageBreakdown(night: night, stages: night.analysisStages).percentage(2))
+        night.staging_complete = nil
+        night.stages_full = [1, 0, 2]
+        XCTAssertNil(StageBreakdown(night: night, stages: night.analysisStages).percentage(2))
+    }
+
     func testUnknownStagesStayUnknownAndDoNotProduceSleepMetrics() {
         let stages = Array(repeating: 0, count: 480) + Array(repeating: 2, count: 480)
         let smoothed = Sleep.smooth(stages, 5)

@@ -72,6 +72,8 @@ targets:
         LD_RUNPATH_SEARCH_PATHS: [$(inherited), "@executable_path/Frameworks"]
     sources:
       - path: OuraApp.swift
+      - path: TodayDashboard.swift
+      - path: RingSettings.swift
       - path: Models.swift
       - path: Core.swift
       - path: WorkCoordinator.swift

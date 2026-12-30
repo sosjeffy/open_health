@@ -45,8 +45,8 @@ metric there once and both clients receive it in the JSON.
 | Feature | Web (`app.js`) | iOS (`OuraApp.swift`) | Android (`ui/`) | Data (JSON key) | Model |
 | --- | --- | --- | --- | --- | --- |
 | Digest headline | `load()` digest | `RootView` digest | `RootScreen` digest | `digest` | — |
-| Vitals (HRV/RHR/temp/SpO₂) | `renderTiles` / `VitalCell`-like | `VitalCell` | `VitalCell` (Atoms.kt) | `vitals`, `nights[]` | — |
-| **Unified day (night + activity)** | `renderDay`, `dayCard` | `TodayCard` | `TodayCard` | `nights[]`, `activity*` | — |
+| Vitals (HRV/RHR/temp/SpO₂) | `renderTiles` | `TodayDashboard`, `VitalTrendView` | `VitalCell` (Atoms.kt) | `vitals`, `nights[]` | — |
+| **Unified day (night + activity)** | `renderDay`, `dayCard` | `TodayDashboard` | `TodayCard` | `nights[]`, `activity*` | — |
 | **Full-page sleep report** (polysomnograph + clinical metrics + interpretation) | `openDayPage`→`sleepReport`, `polysomnograph`, `hypnoSvg` | `DayReportView`→`SleepReport`, `Polysomnograph` (Reports.swift) | `DayReportScreen`→`SleepReport`, `Polysomnograph` (Reports.kt) | `nights[].{stages_full,series,metrics}` | SleepNet |
 | **Sleep debt** (14-day card + cumulative debt / total sleep detail) | `renderSleepDebt`→`openSleepDebt` | `SleepDebtCard`→`SleepDebtDetail` | `SleepDebtCard`→`SleepDebtDetail` | `sleep_debt`, grouped by wake date including naps | SleepNet |
 | **Full-page activity report** (24h MET profile + intensity metrics) | `openDayPage`→`activityReport`, `metProfileSvg` | `DayReportView`→`ActivityReport`, `MetProfile` (Reports.swift) | `DayReportScreen`→`ActivityReport`, `MetProfile` (Reports.kt) | `activity_profile`, `activity_daily`, `activity` | AAD |
@@ -57,7 +57,7 @@ metric there once and both clients receive it in the JSON.
 | Movement ridge | `ridgeSvg` | `MovementRidge` | `MovementRidge` (Charts.kt) | `activity_profile` | — (MET, model-free) |
 | **Activity sessions / workouts** | `openActDetail` (session) | workouts section | workouts section | `activity` | AAD (web: Python · native: `ActivityModel`) |
 | Steps / active calories / **distance** | activity report stats | activity day stats | activity day stats | `activity_daily` (incl. `distance_m`) | — |
-| Previous days browser | `openDaysBrowser` → `openDayPage` | `AllDaysView` → `DayDetailView` | `AllDaysScreen` → `DayReportScreen` | day keys | — |
+| Previous days browser | `openDaysBrowser` → `openDayPage` | `AllDaysView` → `DayReportView` | `AllDaysScreen` → `DayReportScreen` | day keys | — |
 | Device & data health | `renderDevice` | device section | device section | `device`, `streams` | — |
 
 ## The day is one unit — pair night + activity by *wake date*
@@ -138,6 +138,19 @@ which is why Oura's own app has no per-night HRV trend either.
 
 ## Known gaps
 
+### iPhone layouts and settings
+
+- The iOS redesign uses a single selection for Today and the report. The unfolded
+  iPhone Duo can show both side by side or expand the report. Compact windows and
+  accessibility text sizes show one pane. The layout reserves space for an active
+  vertical fold. Android and the web retain their existing navigation and styling.
+- Ring and the battery button both open `SyncView` in `RingSettings.swift`.
+  Bluetooth & pairing contains the key and setup controls. Help & diagnostics
+  links to technical reports, raw data, backups and exports. Profile contains
+  the Apple Health import and export settings. All follow the system appearance.
+- Run the `OuraAppNavigation` scheme from `project-ci.yml` on an isolated iOS
+  simulator to check these paths and the report controls.
+
 ### Web-only, not on the native clients
 
 - **Advanced & debugging**: on-ring feature toggles (`/api/feature`) and the per-type
@@ -149,8 +162,8 @@ which is why Oura's own app has no per-night HRV trend either.
 ### Android-specific divergences (deliberate, not bugs)
 
 - **Typography**: iOS uses New York (system serif) and SF Mono. Neither exists on Android, so
-  `ui/Theme.kt` takes the platform's `FontFamily.Serif` / `FontFamily.Monospace`. The palette
-  hex values are shared verbatim with `Theme.swift`; only the type families differ.
+  `ui/Theme.kt` takes the platform's `FontFamily.Serif` / `FontFamily.Monospace`. Android keeps
+  its original palette while iOS uses adaptive colors in `Theme.swift`.
 - **HRV is written as RMSSD, not SDNN**: HealthKit has
   `heartRateVariabilitySDNN`; Health Connect only offers
   `HeartRateVariabilityRmssdRecord`. The `rmssd()` function already exported by `oura-core`
