@@ -77,23 +77,18 @@ struct SyncView: View {
 
     var body: some View {
         NavigationStack {
-            ScrollView {
+            ReadableScrollView {
                 VStack(alignment: .leading, spacing: 22) {
                     header
-                    if ring.connectionIssue != nil || ring.busy || !ring.status.isEmpty { syncStatus }
-                    if ring.busy {
+                    syncStatus
+                    if ring.busy || (hasKnownDevice && !connectionSetupFirst) {
                         connection
                         connectionSettings
-                    } else if hasKnownDevice {
-                        if connectionSetupFirst {
-                            connectionSettings
-                            connection
-                        } else {
-                            connection
-                            connectionSettings
-                        }
-                    } else {
+                    } else if !hasKnownDevice {
                         setupCard
+                        connection
+                    } else {
+                        connectionSettings
                         connection
                     }
                     support
@@ -102,7 +97,6 @@ struct SyncView: View {
                 .padding(.horizontal, 24)
                 .padding(.top, 20)
                 .padding(.bottom, 32)
-                .readableContentWidth()
             }
             .scrollDismissesKeyboard(.interactively)
             .background(Obs.paper)
@@ -561,7 +555,7 @@ private struct TechnicalReportsView: View {
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        ScrollView {
+        ReadableScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 VStack(alignment: .leading, spacing: 9) {
                     Image(systemName: "doc.text.magnifyingglass")
@@ -658,7 +652,6 @@ private struct TechnicalReportsView: View {
                 }
             }
             .padding(.horizontal, 24).padding(.vertical, 20)
-            .readableContentWidth()
         }
         .background(Obs.paper)
         .navigationTitle("")

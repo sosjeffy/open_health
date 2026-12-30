@@ -167,7 +167,7 @@ struct RawDataView: View {
     @State private var request = 0
 
     var body: some View {
-        ScrollView {
+        ReadableScrollView {
             VStack(alignment: .leading, spacing: 22) {
                 if let error {
                     Text(error).font(.subheadline).foregroundStyle(Obs.alert)
@@ -186,7 +186,6 @@ struct RawDataView: View {
                 }
             }
             .padding(20)
-            .readableContentWidth()
         }
         .background(Obs.paper)
         .navigationTitle(filter.isEmpty ? "Raw data" : filter)

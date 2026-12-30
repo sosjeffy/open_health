@@ -1350,7 +1350,7 @@ struct SleepDebtDetail: View {
         NavigationStack {
             ZStack {
                 Obs.canvas.ignoresSafeArea()
-                ScrollView {
+                ReadableScrollView {
                     VStack(alignment: .leading, spacing: 24) {
                         if debt.valid {
                             Text(debtDuration(debt.debt_min)).font(Obs.mono(34, .medium)).foregroundStyle(Obs.debt(debt.state))
@@ -1367,7 +1367,7 @@ struct SleepDebtDetail: View {
                         Rule("how it works")
                         Text("Sleep debt estimates missed sleep over the past 14 days. Total sleep combines main sleep and naps, recent days carry more weight, and your sleep need (\(debtDuration(debt.need_h * 60))) is personalized from your typical sleep over the past 3 months, ignoring unusually short or long days.")
                             .font(Obs.prose(14)).foregroundStyle(Obs.ink2).fixedSize(horizontal: false, vertical: true)
-                    }.padding(24).readableContentWidth()
+                    }.padding(24)
                 }
             }
             .navigationTitle("sleep debt").navigationBarTitleDisplayMode(.inline)
@@ -1496,7 +1496,6 @@ struct DayReportView: View {
                     .id(day)
                     .padding(.horizontal, embedded ? 24 : 20).padding(.top, 4).padding(.bottom, 40)
                     .frame(maxWidth: 1200, alignment: .leading)
-                    .frame(maxWidth: .infinity)
                     .avoidingFold()
                 }
             }
@@ -1709,7 +1708,6 @@ private struct ReportSectionTitle: View {
     }
 }
 
-/// Duration uses the same epoch counts as the plot, before rounding to a percentage.
 struct StageBreakdown {
     private let counts: [Int: Int]
     private let total: Int

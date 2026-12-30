@@ -236,7 +236,7 @@ struct VitalTrendView: View {
     }
 
     var body: some View {
-        ScrollView {
+        ReadableScrollView {
             VStack(alignment: .leading, spacing: 22) {
                 Text(kind.caption).font(Obs.prose(14)).foregroundStyle(Obs.ink2)
                     .fixedSize(horizontal: false, vertical: true)
@@ -285,7 +285,6 @@ struct VitalTrendView: View {
                 }
             }
             .padding(20)
-            .readableContentWidth()
         }
         .background(Obs.paper)
     }
@@ -455,35 +454,18 @@ struct MovementRidge: View {
     }
 }
 
-// MARK: - Foldable (iPhone Duo) layout
-// Ported from ButterChurn's AdaptiveLayout.swift. The fold API is iOS 27.1+; earlier
-// systems and non-foldable iPhones get no fold insets, so behaviour there is unchanged.
-
 enum AdaptiveLayout {
-    /// Readable column width; scaled with Dynamic Type at the call site.
     static let readableWidth: CGFloat = 520
-    /// Gap kept between content and the crease.
     static let screenMargin: CGFloat = 24
 }
 
 extension View {
-    /// Caps scroll content at a readable measure, centered, and keeps it off the crease
-    /// while a Duo is half-open. Apply inside the `ScrollView`, not to it.
-    func readableContentWidth() -> some View {
-        modifier(ReadableContentWidth())
-    }
-
-    /// Keeps full-width content to one side of a vertical fold while a Duo is half-open.
-    /// Use only on views that fill the proposed width (bars, the readable column's outer
-    /// frame): padding then leaves the measured frame unchanged, so it can't feed back.
     func avoidingFold() -> some View {
-        modifier(FoldAvoiding())
+        frame(maxWidth: .infinity).modifier(FoldAvoiding())
     }
 }
 
 extension GeometryProxy {
-    /// Fold regions crossing this view, in its own space; none before iOS 27.1.
-    /// Flat (inactive) folds are left out: content may span the crease while the Duo lies flat.
     func foldDivisions() -> [CGRect] {
         // The validation runner can use a pre-Duo SDK, which lacks reservedRegions.
         #if compiler(>=6.4)
@@ -495,14 +477,16 @@ extension GeometryProxy {
     }
 }
 
-private struct ReadableContentWidth: ViewModifier {
+struct ReadableScrollView<Content: View>: View {
     @ScaledMetric(relativeTo: .body) private var width = AdaptiveLayout.readableWidth
+    @ViewBuilder let content: Content
 
-    func body(content: Content) -> some View {
-        content
-            .frame(maxWidth: width)
-            .frame(maxWidth: .infinity)
-            .avoidingFold()
+    var body: some View {
+        ScrollView {
+            content
+                .frame(maxWidth: width)
+                .avoidingFold()
+        }
     }
 }
 
@@ -525,14 +509,10 @@ private struct FoldAvoiding: ViewModifier {
     }
 }
 
-/// Where content goes when a fold runs through it. Pure so it's testable without a device.
 enum FoldAvoidance {
-    /// Horizontal insets that move content off the vertical fold crossing `bounds`, into
-    /// the wider side with a margin's gap; ties go trailing. Horizontal folds are ignored.
     static func insets(bounds: CGRect, divisions: [CGRect]) -> EdgeInsets {
         let crossing = divisions.filter { $0.height > $0.width && $0.intersects(bounds) }
         guard let first = crossing.first else { return EdgeInsets() }
-        // Merged so overlapping regions can't push content from both sides.
         let fold = crossing.dropFirst().reduce(first) { $0.union($1) }
         let leadingRoom = fold.minX - bounds.minX
         let trailingRoom = bounds.maxX - fold.maxX

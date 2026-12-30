@@ -617,7 +617,9 @@ struct RootView: View {
                     }
                     .accessibilityAddTraits(.updatesFrequently)
                 }
-                if let error = s.error {
+                if isTrends {
+                    trendsOverview(s, split: split)
+                } else if let error = s.error {
                     VStack(alignment: .leading, spacing: 12) {
                         Text("No readings available").font(Obs.prose(22, .semibold)).foregroundStyle(Obs.ink)
                         Text(error).font(Obs.prose(14)).foregroundStyle(Obs.muted)
@@ -625,8 +627,6 @@ struct RootView: View {
                             .buttonStyle(.borderedProminent).tint(Obs.accent)
                     }.padding(20).frame(maxWidth: .infinity, alignment: .leading)
                         .background(Obs.surface, in: RoundedRectangle(cornerRadius: 24))
-                } else if isTrends {
-                    trendsOverview(s, split: split)
                 } else {
                     if let day = selectedDay(s) {
                         TodayDashboard(s: s, day: day, selected: split ? selectedReport : nil,
@@ -787,6 +787,7 @@ struct RootView: View {
                     .overlay { RoundedRectangle(cornerRadius: 24).stroke(trendIsSelected(kind, split: split) ? Obs.accent : .clear, lineWidth: 1.5) }
                     .contentShape(RoundedRectangle(cornerRadius: 24))
                 }.buttonStyle(.plain)
+                .accessibilityIdentifier("trend-\(kind.rawValue)")
             }
         }
     }

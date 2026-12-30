@@ -268,25 +268,24 @@ $('.logo').innerHTML=icon('Ring')
 const state={mode:'Compare',layout:'Split view',tab:'Today',report:'Sleep',day:0,drill:false,dark:false}
 const reports=['Sleep','Activity','Heart']
 const days=[
- // Deep, light, REM, awake minutes, steps, kcal, heart rate, HRV, wake time, temperature, oxygen
- [84,271,107,38,8432,386,64,72,422,35.6,98],
- [72,260,93,29,10928,497,69,66,405,35.5,98],
- [91,285,111,32,7215,328,65,75,459,35.7,97],
- [75,246,86,45,6294,298,67,67,408,35.4,98],
- [87,272,105,20,9872,449,62,74,462,35.6,99],
- [85,282,86,31,7923,345,66,71,425,35.5,98],
- [73,249,98,41,12390,516,63,68,411,35.7,97]]
+ {deep:84, light:271, rem:107, awake:38, steps:8432, kcal:386, hr:64, hrv:72, wake:422, temp:35.6, o2:98},
+ {deep:72, light:260, rem:93, awake:29, steps:10928, kcal:497, hr:69, hrv:66, wake:405, temp:35.5, o2:98},
+ {deep:91, light:285, rem:111, awake:32, steps:7215, kcal:328, hr:65, hrv:75, wake:459, temp:35.7, o2:97},
+ {deep:75, light:246, rem:86, awake:45, steps:6294, kcal:298, hr:67, hrv:67, wake:408, temp:35.4, o2:98},
+ {deep:87, light:272, rem:105, awake:20, steps:9872, kcal:449, hr:62, hrv:74, wake:462, temp:35.6, o2:99},
+ {deep:85, light:282, rem:86, awake:31, steps:7923, kcal:345, hr:66, hrv:71, wake:425, temp:35.5, o2:98},
+ {deep:73, light:249, rem:98, awake:41, steps:12390, kcal:516, hr:63, hrv:68, wake:411, temp:35.7, o2:97}
+]
 function day(i){
- const [deep,light,rem,awake,steps,kcal,hr,hrv,wake,temp,o2]=days[i],sleep=deep+light+rem,bed=sleep+awake
+ const {deep,light,rem,awake,wake}=days[i],sleep=deep+light+rem,bed=sleep+awake
  const date=new Date(2026,11,30-i), fmt=options=>date.toLocaleDateString('en-US',options)
- return {deep,light,rem,awake,steps,kcal,hr,hrv,wake,temp,o2,sleep,bed,start:wake-bed,eff:Math.round(sleep/bed*100),short:fmt({month:'short',day:'numeric'}),date:fmt({weekday:'long',month:'long',day:'numeric'}),title:i===0?'Today':i===1?'Yesterday':fmt({weekday:'long'})}
+ return {...days[i],sleep,bed,start:wake-bed,eff:Math.round(sleep/bed*100),short:fmt({month:'short',day:'numeric'}),date:fmt({weekday:'long',month:'long',day:'numeric'}),title:i===0?'Today':i===1?'Yesterday':fmt({weekday:'long'})}
 }
 let d=day(0)
 const unit=s=>`<span class="unit">${s}</span>`, duration=n=>Math.floor(n/60)+unit('h')+' '+n%60+unit('m'), shortDur=n=>(n>=60?Math.floor(n/60)+'h ':'')+n%60+'m'
 function clock(n){n=(Math.round(n)+1440)%1440;return (Math.floor(n/60)%12||12)+':'+String(n%60).padStart(2,'0')+(n<720?' AM':' PM')}
 const number=n=>n.toLocaleString('en-US')
 function random(seed){return ()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296)}
-// Paint the dawn illustration once per appearance. All assets stay inside this file.
 const artwork={}
 function landscape(canvas){
  const dark=state.dark,ctx=canvas.getContext('2d')
@@ -362,8 +361,12 @@ function overview(wide){
 }
 function labels(names){return '<div class="scale">'+names.map(n=>'<span>'+n+'</span>').join('')+'</div>'}
 const weekLabels=['Thu','Fri','Sat','Sun','Mon','Tue','Wed']
+function trendValues(report){
+ const field={Sleep:'sleep',Activity:'steps',Heart:'hr'}[report]
+ return days.map((_,index)=>day(index)[field]).reverse()
+}
 function trends(wide){
- return reports.map((t,i)=>`<button class="card trend${wide&&state.report===t?' selected':''}" data-go="trend-${t}"><span class="name ${t.toLowerCase()}">${icon(t)}${['Sleep','Steps','Heart rate'][i]}${arrow}</span>${chart(t,false,days.map((v,j)=>[day(j).sleep,v[4],v[6]][i]).reverse())}${labels(weekLabels)}</button>`).join('')
+ return reports.map((t,i)=>`<button class="card trend${wide&&state.report===t?' selected':''}" data-go="trend-${t}"><span class="name ${t.toLowerCase()}">${icon(t)}${['Sleep','Steps','Heart rate'][i]}${arrow}</span>${chart(t,false,trendValues(t))}${labels(weekLabels)}</button>`).join('')
 }
 const settings={
  bluetooth:['Bluetooth & pairing',[['Bluetooth link','Connected'],['Pairing key','•••• •••• ••••'],['Serial number','DEMO-001'],['Firmware','3.2.1'],['Last charge','Monday']],'For pairing, put the ring on its charger next to this iPhone. Turn Bluetooth off on other phones running the Oura app.'],
@@ -411,7 +414,7 @@ function reportBody(t,focus){
  <section class="section"><h3>${act?'Activity sessions':'Overnight'}</h3>${rows(act?[['Morning walk','28 min'],['Cycling','24 min'],['Evening walk','16 min']]:[['Sleeping heart rate',d.hr-9+' bpm'],['Heart rate variability',d.hrv+' ms'],['Blood oxygen',d.o2+'%']])}</section></div>`
 }
 function trendDetail(t){
- const i=reports.indexOf(t),series=days.map((v,j)=>[day(j).sleep,v[4],v[6]][i]).reverse(),fmt=n=>[shortDur(n),number(n)+' steps',n+' bpm'][i]
+ const i=reports.indexOf(t),series=trendValues(t),fmt=n=>[shortDur(n),number(n)+' steps',n+' bpm'][i]
  return `<div class="section"><h3>Daily average</h3><div class="number">${fmt(Math.round(series.reduce((a,b)=>a+b)/7))}</div><div class="plot more">${chart(t,true,series)}</div><div class="trendLabels">${labels(weekLabels)}</div></div><section class="section"><h3>This week</h3>${rows(series.reverse().map((n,j)=>[day(j).date,fmt(n)]))}</section>`
 }
 function detail(wide,focus){
@@ -487,7 +490,7 @@ function sheet(btn,key){
    const idx=['wave','temp','oxygen','rest'].indexOf(key)
    const [k,name,v,u]=[...vitals(),['Heart','Sleeping heart rate',d.hr-9,'bpm']][idx]
    title=name
-   const values=days.map((a,i)=>[a[7],a[9],a[10],a[6]-9][idx]).reverse()
+   const values=days.map(a=>[a.hrv,a.temp,a.o2,a.hr-9][idx]).reverse()
    body=`<div class="sub">${d.date}</div><div class="number">${v+unit(u)}</div>${chart(k,true,values)}${labels(weekLabels)}<div class="more">${rows([['7-day range',Math.min(...values)+' – '+Math.max(...values)+' '+u]])}</div>`
  }
  dialog.innerHTML=`<section class="sheet" role="dialog" aria-modal="true" aria-label="${title}"><div class="row between"><h2>${title}</h2>${round('close','close','Close')}</div>${body}</section>`

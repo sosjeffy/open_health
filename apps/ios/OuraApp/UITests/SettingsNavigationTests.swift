@@ -1,6 +1,5 @@
 import XCTest
 
-/// Simulator-only navigation checks. Never pair, authorize Health, or confirm a reset.
 final class SettingsNavigationTests: XCTestCase {
     private let app = XCUIApplication()
 
@@ -16,6 +15,23 @@ final class SettingsNavigationTests: XCTestCase {
     private func launchOverview() {
         app.launch()
         XCTAssertTrue(app.buttons["home-tab-ring"].waitForExistence(timeout: 12))
+    }
+
+    @MainActor
+    func testTrendPeriodAndReturnToToday() {
+        launchOverview()
+        app.buttons["home-tab-trends"].tap()
+        let hrv = app.buttons["trend-hrv"]
+        XCTAssertTrue(hrv.waitForExistence(timeout: 6))
+        hrv.tap()
+        let week = app.segmentedControls.buttons["7d"]
+        XCTAssertTrue(week.waitForExistence(timeout: 5))
+        week.tap()
+        XCTAssertTrue(week.isSelected)
+        let back = app.buttons["Back to overview"]
+        if back.exists { back.tap() }
+        app.buttons["home-tab-today"].tap()
+        XCTAssertTrue(app.buttons["home-tab-today"].isSelected)
     }
 
     @MainActor
@@ -77,7 +93,6 @@ final class SettingsNavigationTests: XCTestCase {
         XCTAssertTrue(app.buttons["Check data"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["Share report"].exists)
         capture("Technical reports")
-        // With the status area on the side, Duo puts Back in a vertical toolbar.
         let sideBack = app.toolbars.buttons["BackButton"]
         if sideBack.exists {
             sideBack.tap()

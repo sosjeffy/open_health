@@ -1,8 +1,6 @@
 import SwiftUI
 import UIKit
 
-// Adaptive colors shared by the daily cards and the existing reports.
-
 enum Obs {
     private static func adaptive(light: UInt32, dark: UInt32) -> Color {
         Color(uiColor: UIColor { trait in
